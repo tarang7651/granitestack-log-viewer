@@ -1,0 +1,761 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GraniteStack Log Viewer</title>
+  <script>
+    function readPreference(name) {
+      try { return localStorage.getItem(`granitestack.${name}`); } catch { return null; }
+    }
+
+    function savePreference(name, value) {
+      try { localStorage.setItem(`granitestack.${name}`, value); } catch {}
+    }
+
+    if (readPreference("theme") === "light") document.documentElement.dataset.theme = "light";
+  </script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --page: #101318;
+      --surface: #191e26;
+      --input: #11161d;
+      --hover: #222b36;
+      --border: #303947;
+      --text: #f0f3f8;
+      --muted: #a4afbf;
+      --accent: #78e2c2;
+      --accent-hover: #9aedda;
+      --on-accent: #092821;
+      --accent-soft: #1b352f;
+      --error: #ffa5ae;
+      --error-soft: #3e262e;
+      --warning: #f3cb83;
+      --warning-soft: #3c3024;
+      --scroll-thumb: #64748b;
+      --scroll-track: var(--page);
+      --code: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --page: #f4f6fa;
+      --surface: #fff;
+      --input: #f9fafc;
+      --hover: #edf1f6;
+      --border: #d7dfe9;
+      --text: #172031;
+      --muted: #526175;
+      --accent: #006955;
+      --accent-hover: #005342;
+      --on-accent: #fff;
+      --accent-soft: #dff4ed;
+      --error: #a1293d;
+      --error-soft: #fae9ee;
+      --warning: #815215;
+      --warning-soft: #f8efdd;
+      --scroll-thumb: #7d8ca1;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--page);
+      color: var(--text);
+      font: 14px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    h1, h2, p { margin: 0; }
+    h2 { font-size: 15px; letter-spacing: -.01em; }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: default; opacity: .55; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .shell { width: min(100% - 64px, 1460px); margin-inline: auto; }
+    .topbar { background: var(--surface); border-bottom: 1px solid var(--border); }
+    .topbar-inner, .brand, .topbar-actions, .card-head, .button-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .topbar-inner { min-height: 65px; justify-content: space-between; }
+    .brand { font-size: 15px; font-weight: 700; letter-spacing: -.02em; }
+    .brand-mark { flex: none; width: 32px; height: auto; }
+    .status { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; }
+    .status::before { content: ""; width: 7px; height: 7px; flex: none; border-radius: 50%; background: currentColor; }
+    .status[data-state="connected"], .status[data-state="loading"] { color: var(--accent); }
+    .status[data-state="error"] { color: var(--error); }
+    .theme-picker {
+      display: flex;
+      padding: 3px;
+      gap: 2px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: var(--input);
+    }
+    .theme-picker button {
+      border: 1px solid transparent;
+      border-radius: 6px;
+      padding: 4px 9px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .theme-picker button:hover { color: var(--text); }
+    .theme-picker button[aria-pressed="true"] { background: var(--hover); color: var(--text); border-color: var(--border); }
+    main { padding-block: 30px 48px; }
+    .page-head {
+      display: grid;
+      grid-template-columns: minmax(230px, 1fr) minmax(0, 560px) auto;
+      grid-template-areas: "intro stats fetch";
+      align-items: center;
+      gap: 12px 18px;
+      margin-bottom: 18px;
+    }
+    .page-intro { grid-area: intro; }
+    #fetchBtn { grid-area: fetch; justify-self: end; }
+    h1 { font-size: clamp(29px, 3.5vw, 38px); font-weight: 720; line-height: 1.15; letter-spacing: -.045em; }
+    .page-head p { margin-top: 6px; color: var(--muted); }
+    .button {
+      min-height: 38px;
+      padding: 7px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 650;
+      white-space: nowrap;
+    }
+    .button:not(:disabled):hover { background: var(--hover); }
+    .button.primary { min-height: 42px; padding-inline: 16px; border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+    .button.primary:not(:disabled):hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+    .button.small { min-height: 34px; font-size: 12px; }
+    .button.text { border-color: transparent; color: var(--muted); }
+    .refresh-icon { display: inline-block; margin-right: 5px; font-size: 17px; line-height: 1; vertical-align: -1px; }
+    .stats { grid-area: stats; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; }
+    .card, .stat { border: 1px solid var(--border); border-radius: 13px; background: var(--surface); }
+    .stat { padding: 8px 10px; }
+    .stat dt { font-size: 12px; color: var(--muted); }
+    .stat dd { margin: 2px 0 0; font-size: 22px; font-weight: 670; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+    .stat .success-count { color: var(--accent); }
+    .stat .issue-count { color: var(--warning); }
+    .workspace { display: grid; grid-template-columns: minmax(250px, 300px) minmax(0, 1fr); gap: 18px; align-items: start; }
+    .settings { min-width: 0; }
+    .poll-settings {
+      padding: 15px 16px;
+      border-radius: 12px 12px 0 0;
+      background: color-mix(in srgb, var(--accent-soft) 42%, var(--surface));
+    }
+    .settings-heading, .settings-name, .connection-toggle { display: flex; align-items: center; gap: 9px; }
+    .settings-heading { justify-content: space-between; margin-bottom: 12px; }
+    .settings-icon {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: 29px;
+      height: 29px;
+      border-radius: 8px;
+      background: var(--hover);
+      color: var(--muted);
+      font: 700 12px/1 var(--code);
+    }
+    .poll-settings .settings-icon { background: var(--accent-soft); color: var(--accent); font: 700 18px/1 system-ui, sans-serif; }
+    .card-head { justify-content: space-between; margin-bottom: 14px; }
+    .field { display: flex; min-width: 0; flex-direction: column; gap: 6px; }
+    .field label { font-size: 12px; font-weight: 650; color: var(--muted); }
+    .field input, .field select {
+      width: 100%;
+      min-width: 0;
+      min-height: 38px;
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--input);
+      color: var(--text);
+    }
+    input::placeholder { color: var(--muted); opacity: 1; }
+    .interval-row { display: flex; gap: 8px; }
+    .interval-field {
+      display: flex;
+      align-items: center;
+      flex: 1;
+      min-width: 0;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--input);
+    }
+    .interval-field:focus-within { border-color: var(--accent); outline: 1px solid var(--accent); }
+    .interval-field:has(input[aria-invalid="true"]) { border-color: var(--error); outline-color: var(--error); }
+    .field .interval-field input { min-height: 36px; border: 0; background: transparent; outline: none; font-variant-numeric: tabular-nums; }
+    .interval-unit { padding: 0 10px; border-left: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+    .button.apply-button { background: var(--accent-soft); color: var(--accent); }
+    .hint { margin-top: 9px; color: var(--muted); font-size: 12px; }
+    .hint.error { color: var(--error); }
+    .poll-status { display: flex; align-items: baseline; gap: 7px; }
+    .poll-status:not(.error)::before { content: ""; flex: 0 0 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+    .poll-settings:has(.switch input:checked) .poll-status::before { background: var(--accent); }
+    .switch { display: inline-flex; cursor: pointer; position: relative; }
+    .switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+    .switch-track { width: 38px; height: 22px; border: 1px solid var(--border); border-radius: 12px; background: var(--hover); }
+    .switch-track::after { content: ""; display: block; width: 14px; height: 14px; border-radius: 50%; margin: 3px; background: var(--muted); }
+    .switch input:checked + .switch-track { border-color: var(--accent); background: var(--accent); }
+    .switch input:checked + .switch-track::after { transform: translateX(16px); background: var(--on-accent); }
+    .switch input:focus-visible + .switch-track { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .connection-settings { border-top: 1px solid var(--border); }
+    .connection-toggle {
+      width: 100%;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      font-weight: 700;
+      text-align: left;
+    }
+    .connection-toggle:hover { background: var(--hover); }
+    .connection-toggle:focus-visible { outline-offset: -3px; }
+    .connection-toggle[aria-expanded="false"] { border-radius: 0 0 12px 12px; }
+    .connection-chevron { flex: none; width: 8px; height: 8px; margin: 0 3px; border-bottom: 2px solid; border-right: 2px solid; color: var(--muted); transform: rotate(-45deg); }
+    .connection-toggle[aria-expanded="true"] .connection-chevron { transform: translateY(-2px) rotate(45deg); }
+    .connection-body { padding: 1px 16px 15px; }
+    .connection-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .connection-grid .wide { grid-column: 1 / -1; }
+    .logs { min-width: 0; }
+    .logs > .card-head { min-height: 65px; margin: 0; padding: 12px 16px; flex-wrap: wrap; }
+    .logs > .card-head h2 { font-size: 17px; }
+    #rangeLabel { margin-top: 3px; overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }
+    .button-group { gap: 6px; flex-wrap: wrap; }
+    .toolbar {
+      display: grid;
+      grid-template-columns: minmax(160px, 1.35fr) repeat(3, minmax(118px, 1fr));
+      gap: 10px;
+      padding: 12px 16px 14px;
+      border-block: 1px solid var(--border);
+      background: var(--input);
+    }
+    .toolbar input, .toolbar select { background: var(--surface); font-size: 13px; }
+    .filters-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 16px; }
+    #shownLabel { color: var(--muted); font-size: 12px; }
+    .fetch-error { margin: 0 16px 12px; padding: 9px 11px; border-radius: 8px; background: var(--error-soft); color: var(--error); overflow-wrap: anywhere; }
+    .log-list {
+      --scroll-track: var(--surface);
+      max-height: clamp(220px, 60vh, 560px);
+      overflow-y: auto;
+      padding: 0 16px 16px;
+    }
+    .log-list:focus-visible { outline-offset: -2px; }
+    @media (forced-colors: none) {
+      @supports selector(::-webkit-scrollbar) {
+        :is(html, .log-list)::-webkit-scrollbar { width: 12px; height: 12px; }
+        :is(html, .log-list)::-webkit-scrollbar-track { background: var(--scroll-track); }
+        :is(html, .log-list)::-webkit-scrollbar-button { display: none; }
+        :is(html, .log-list)::-webkit-scrollbar-thumb {
+          border: 3px solid transparent;
+          border-radius: 999px;
+          background: var(--scroll-thumb) padding-box;
+        }
+        :is(html, .log-list)::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
+        :is(html, .log-list)::-webkit-scrollbar-thumb:active { background-color: var(--accent); }
+      }
+      @supports not selector(::-webkit-scrollbar) {
+        :is(html, .log-list) { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) var(--scroll-track); }
+      }
+    }
+    .logs-footer {
+      display: flex;
+      justify-content: flex-end;
+      padding: 8px 16px;
+      border-top: 1px solid var(--border);
+    }
+    .empty { padding: 54px 16px; text-align: center; color: var(--muted); border: 1px dashed var(--border); border-radius: 10px; }
+    .empty strong { display: block; margin-bottom: 4px; color: var(--text); }
+    .log {
+      display: grid;
+      grid-template-columns: 172px 50px minmax(0, 1fr) 28px;
+      gap: 10px;
+      align-items: start;
+      padding: 12px 10px;
+      border-top: 1px solid var(--border);
+    }
+    .log:last-child { border-bottom: 1px solid var(--border); }
+    .time { padding-top: 4px; color: var(--muted); font: 12px/1.45 var(--code); }
+    .pill {
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+      min-width: 40px;
+      padding: 3px 5px;
+      border-radius: 5px;
+      background: var(--hover);
+      color: var(--muted);
+      font: 700 11px/1.5 var(--code);
+    }
+    .pill.ok { background: var(--accent-soft); color: var(--accent); }
+    .pill.bad { background: var(--error-soft); color: var(--error); }
+    .pill.warn { background: var(--warning-soft); color: var(--warning); }
+    .message { font: 12.5px/1.6 var(--code); overflow-wrap: anywhere; white-space: pre-wrap; }
+    .stream { margin-top: 5px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+    .expand { width: 28px; height: 28px; border: 1px solid var(--border); border-radius: 6px; background: var(--input); color: var(--text); }
+    .expand:hover { background: var(--hover); }
+    .details { grid-column: 1 / -1; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--input); }
+    .details pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--code); }
+
+    @media (max-width: 1120px) {
+      .toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .log { grid-template-columns: 145px 50px minmax(0, 1fr) 28px; }
+    }
+    @media (max-width: 1000px) {
+      .page-head {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas: "intro fetch" "stats stats";
+      }
+    }
+    @media (max-width: 780px) {
+      .shell { width: calc(100% - 32px); }
+      .workspace { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (min-width: 561px) and (max-width: 780px) {
+      .settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; border: 0; background: transparent; }
+      .settings > section { border: 1px solid var(--border); border-radius: 13px; }
+      .connection-settings { background: var(--surface); }
+      .connection-toggle { border-radius: 12px 12px 0 0; }
+      .connection-toggle[aria-expanded="false"] { border-radius: 12px; }
+    }
+    @media (max-width: 560px) {
+      .topbar-inner { flex-wrap: wrap; gap: 8px; padding-block: 10px; }
+      .topbar-actions { flex-wrap: wrap; }
+      main { padding-block: 22px; }
+      .page-head { margin-bottom: 16px; }
+      .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .logs > .card-head, .toolbar { padding-inline: 12px; }
+      .filters-footer, .log-list, .logs-footer { padding-inline: 12px; }
+      .log { grid-template-columns: minmax(0, 1fr) auto 28px; }
+      .log-content { grid-column: 1 / -1; grid-row: 2; }
+      .expand { grid-column: 3; grid-row: 1; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 44 32" width="44" height="32" aria-hidden="true" focusable="false" stroke-width="1.734">
+          <path stroke="#FF9024" fill="#FF9024" d="M21.005 18.616c.612.184 1.38.184 1.992 0l.01-.003c.108-.034 1.26-.468 3.019-1.136l6.674-2.54 4.088-1.566q1.76-.677 2.95-1.142t1.82-.72q.313-.126.495-.206.09-.038.16-.072c.006-.003.074-.032.15-.08l.076-.055c.466-.367.764-.922.658-1.543-.103-.598-.544-1.034-1.059-1.282l-.005-.002c-.163-.077-1.458-.578-3.217-1.253A2572 2572 0 0 0 23.72 1.29l-.634-.233-.19-.068a2 2 0 0 0-.182-.053l-.008-.001L22.7.932c-.497-.105-.864-.1-1.382-.001a2 2 0 0 0-.203.057l-.19.067-.632.232c-.53.197-1.273.475-2.155.807A2701 2701 0 0 0 5.209 7.006c-1.762.675-3.064 1.179-3.241 1.263l-.003.002c-.513.247-.949.679-1.057 1.268-.113.613.168 1.17.629 1.544l.01.008c.101.08.222.134.228.136l.162.073q.184.078.5.208.634.256 1.83.723c1.596.622 3.944 1.526 7.02 2.702 5.099 1.946 9.49 3.612 9.708 3.68z"/>
+          <path stroke="#0973D8" fill="#0973D8" d="M21.793 31.128c.301.038.525.01.687-.02l.142-.028h.006l.007-.002c.08-.017.174-.05.192-.056l.193-.069a418 418 0 0 0 2.799-1.039 2030 2030 0 0 0 12.938-4.907c1.327-.509 2.398-.922 2.932-1.136l.347-.144.002-.001c.513-.247.949-.68 1.057-1.27.112-.611-.169-1.168-.629-1.543l-.007-.005-.006-.004a1 1 0 0 0-.164-.105l-.095-.047-.222-.1c-.17-.073-.4-.168-.663-.276-.528-.215-1.214-.486-1.899-.753-.684-.267-1.372-.53-1.901-.728a35 35 0 0 0-.665-.241l-.228-.076q-.049-.015-.106-.03c-.003 0-.118-.033-.253-.033a1 1 0 0 0-.217.026q-.034.008-.051.014l-.056.018-.116.04q-.135.047-.37.135a802 802 0 0 0-5.474 2.068c-1.707.652-3.23 1.226-4.363 1.646-.567.21-1.035.38-1.379.503q-.259.092-.414.143c-.116.04-.156.05-.15.05h-.003a7.46 7.46 0 0 1-3.324 0h-.003c.004 0-.036-.012-.15-.05l-.414-.143c-.344-.122-.813-.293-1.38-.503s-1.231-.458-1.967-.736l-2.397-.91a789 789 0 0 0-4.18-1.586 192 192 0 0 0-1.67-.619l-.119-.04-.06-.019-.056-.014-.058-.012a1 1 0 0 0-.148-.011 1 1 0 0 0-.202.022 1 1 0 0 0-.15.042l-.193.066-.606.22c-.496.184-1.164.435-1.887.711a89 89 0 0 0-1.972.775c-.256.105-.474.197-.641.272a3 3 0 0 0-.437.225c-.506.348-.846.906-.755 1.549.087.618.538 1.074 1.07 1.329l.882.348 2.069.796c1.725.663 4.074 1.564 6.631 2.542 5.061 1.933 7.542 2.884 8.845 3.33.64.219 1.066.342 1.401.386Z"/>
+        </svg>
+        GraniteStack
+      </div>
+      <div class="topbar-actions">
+        <span class="status" id="status" role="status">Not connected</span>
+        <div class="theme-picker" role="group" aria-label="Color theme">
+          <button type="button" data-theme-option="light" aria-pressed="false">Light</button>
+          <button type="button" data-theme-option="dark" aria-pressed="true">Dark</button>
+        </div>
+      </div>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="page-head">
+      <div class="page-intro">
+        <h1 id="pageTitle" tabindex="-1">Log Viewer</h1>
+        <p>Search and monitor ECS log events.</p>
+      </div>
+      <dl class="stats" aria-label="Log summary">
+        <div class="stat"><dt>Events returned</dt><dd id="total">—</dd></div>
+        <div class="stat"><dt>Visible after filters</dt><dd id="visible">—</dd></div>
+        <div class="stat"><dt>HTTP 2xx</dt><dd class="success-count" id="success">—</dd></div>
+        <div class="stat"><dt>Errors / warnings</dt><dd class="issue-count" id="issues">—</dd></div>
+      </dl>
+      <button class="button primary" id="fetchBtn" type="button"><span class="refresh-icon" aria-hidden="true">↻</span><span id="fetchLabel">Fetch logs</span></button>
+    </div>
+
+    <div class="workspace">
+      <aside class="card settings" aria-label="Log settings">
+        <section class="poll-settings" aria-labelledby="pollTitle">
+          <div class="settings-heading">
+            <h2 class="settings-name" id="pollTitle"><span class="settings-icon" aria-hidden="true">↻</span>Auto Poll</h2>
+            <label class="switch">
+              <input type="checkbox" id="autoPollToggle" role="switch" aria-labelledby="pollTitle" aria-describedby="pollStatus">
+              <span class="switch-track" aria-hidden="true"></span>
+            </label>
+          </div>
+          <form id="pollForm" class="field" novalidate>
+            <label for="pollInterval">Polling interval</label>
+            <div class="interval-row">
+              <div class="interval-field">
+                <input id="pollInterval" type="number" inputmode="numeric" min="1" max="2147483" step="1" value="10" required aria-describedby="pollUnit pollStatus">
+                <span class="interval-unit" id="pollUnit">sec</span>
+              </div>
+              <button class="button apply-button" type="submit">Apply</button>
+            </div>
+          </form>
+          <p class="hint poll-status" id="pollStatus" role="status">Off · Interval set to 10 s</p>
+        </section>
+
+        <section class="connection-settings" aria-labelledby="connectionTitle">
+          <h2 id="connectionTitle">
+            <button class="connection-toggle" type="button" id="toggleConnection" aria-expanded="true" aria-controls="connectionBody">
+              <span class="settings-name"><span class="settings-icon" aria-hidden="true">&gt;_</span>Connection &amp; query</span>
+              <span class="connection-chevron" aria-hidden="true"></span>
+            </button>
+          </h2>
+          <div class="connection-body" id="connectionBody">
+            <div class="connection-grid">
+              <div class="field wide"><label for="token">Bearer token</label><input id="token" type="password" autocomplete="off" placeholder="Paste a fresh Bearer token" aria-describedby="tokenHint"></div>
+              <div class="field"><label for="pool">Pool ID</label><input id="pool" value="gpool900acf"></div>
+              <div class="field"><label for="project">Project PK</label><input id="project" value="1885"></div>
+              <div class="field wide"><label for="group">Log group</label><input id="group" value="/ecs/gpool900acf-thredd"></div>
+              <div class="field wide">
+                <label for="period">Time range</label>
+                <select id="period">
+                  <option value="5m">Last 5 minutes</option><option value="15m">Last 15 minutes</option>
+                  <option value="30m">Last 30 minutes</option><option value="60m">Last 60 minutes</option>
+                  <option value="3h">Last 3 hours</option><option value="240m" selected>Last 4 hours</option>
+                  <option value="6h">Last 6 hours</option><option value="7h">Last 7 hours</option>
+                  <option value="8h">Last 8 hours</option><option value="9h">Last 9 hours</option>
+                  <option value="10h">Last 10 hours</option><option value="12h">Last 12 hours</option>
+                  <option value="24h">Last 24 hours</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="pageSize">Max events</label>
+                <select id="pageSize"><option>100</option><option>250</option><option>500</option><option selected>1000</option><option>1500</option><option>2000</option><option>5000</option><option>10000</option></select>
+              </div>
+              <div class="field">
+                <label for="timezone">Display timezone</label>
+                <select id="timezone"><option value="UTC">UTC</option><option value="Asia/Kolkata" selected>IST</option></select>
+              </div>
+            </div>
+            <p class="hint" id="tokenHint">Enter a GraniteStack bearer token to fetch logs.</p>
+          </div>
+        </section>
+      </aside>
+
+      <section class="card logs" aria-labelledby="logsTitle">
+        <div class="card-head">
+          <div><h2 id="logsTitle">Log events</h2><p id="rangeLabel" hidden></p></div>
+          <div class="button-group">
+            <button class="button small text" id="clearBtn" type="button">Clear results</button>
+            <button class="button small" id="exportBtn" type="button" disabled>Export filtered JSON</button>
+          </div>
+        </div>
+        <div class="toolbar">
+          <div class="field"><label for="search">Search logs</label><input id="search" type="search" placeholder="Message or stream"></div>
+          <div class="field"><label for="level">Quick filter</label><select id="level"><option value="all">All events</option><option value="error">Errors and failures</option><option value="success">HTTP 2xx</option></select></div>
+          <div class="field"><label for="healthMode">Health endpoints</label><select id="healthMode"><option value="skip" selected>Skip /health</option><option value="all">Include /health</option></select></div>
+          <div class="field"><label for="sort">Sort order</label><select id="sort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></div>
+        </div>
+        <div class="filters-footer">
+          <span id="shownLabel">No events loaded</span>
+          <button class="button small text" id="resetBtn" type="button">Reset filters</button>
+        </div>
+        <p class="fetch-error" id="fetchError" role="alert" hidden></p>
+        <div class="log-list" id="logList" role="region" aria-label="Log results" tabindex="0"><div class="empty"><strong>No logs loaded</strong>Enter a token and select Fetch logs to load events.</div></div>
+        <footer class="logs-footer">
+          <button class="button small" id="backToTop" type="button"><span aria-hidden="true">↑</span> Back to top</button>
+        </footer>
+      </section>
+    </div>
+  </main>
+  <script>
+    const $ = id => document.getElementById(id);
+    const pollInput = $("pollInterval");
+    const pollToggle = $("autoPollToggle");
+    const pollStatus = $("pollStatus");
+    const themeOptions = document.querySelectorAll("[data-theme-option]");
+    const savedInterval = Number(readPreference("pollInterval"));
+    let pollSeconds = pollInput.valueAsNumber;
+    if (Number.isInteger(savedInterval) && savedInterval >= 1 && savedInterval <= Number(pollInput.max)) {
+      pollSeconds = savedInterval;
+      pollInput.value = savedInterval;
+    }
+
+    let pollTimer = null;
+    let activeRequest = null;
+    let events = null;
+    let filtered = [];
+
+    function setTheme(theme) {
+      document.documentElement.dataset.theme = theme;
+      for (const button of themeOptions) {
+        button.setAttribute("aria-pressed", String(button.dataset.themeOption === theme));
+      }
+    }
+
+    setTheme(document.documentElement.dataset.theme);
+    for (const button of themeOptions) {
+      button.addEventListener("click", () => {
+        const theme = button.dataset.themeOption;
+        setTheme(theme);
+        savePreference("theme", theme);
+      });
+    }
+
+    function updatePollStatus(message = "") {
+      pollInput.setAttribute("aria-invalid", String(Boolean(message)));
+      pollStatus.classList.toggle("error", Boolean(message));
+      pollStatus.textContent = message || (pollToggle.checked
+        ? `On · Fetching every ${pollSeconds} s`
+        : `Off · Interval set to ${pollSeconds} s`);
+    }
+
+    function schedulePolling() {
+      clearInterval(pollTimer);
+      pollTimer = pollToggle.checked ? setInterval(fetchLogs, pollSeconds * 1000) : null;
+      updatePollStatus();
+    }
+
+    function stopPolling() {
+      pollToggle.checked = false;
+      schedulePolling();
+    }
+
+    $("pollForm").addEventListener("submit", event => {
+      event.preventDefault();
+      if (!pollInput.validity.valid) {
+        updatePollStatus(`Enter a whole number of seconds from 1 to ${Number(pollInput.max).toLocaleString()}.`);
+        pollInput.focus();
+        return;
+      }
+      const nextInterval = pollInput.valueAsNumber;
+      const intervalChanged = nextInterval !== pollSeconds;
+      pollSeconds = nextInterval;
+      savePreference("pollInterval", pollSeconds);
+      if (intervalChanged) schedulePolling();
+      else updatePollStatus();
+    });
+    pollInput.addEventListener("input", () => updatePollStatus());
+    pollToggle.addEventListener("change", () => {
+      schedulePolling();
+      if (pollToggle.checked) fetchLogs();
+    });
+    pollToggle.checked = false;
+    updatePollStatus();
+
+    function showConnection(show) {
+      $("connectionBody").hidden = !show;
+      $("toggleConnection").setAttribute("aria-expanded", String(show));
+    }
+
+    function setStatus(message, state = "") {
+      $("status").textContent = message;
+      $("status").dataset.state = state;
+    }
+
+    function setFetching(fetching) {
+      $("fetchBtn").disabled = fetching;
+      $("fetchLabel").textContent = fetching ? "Fetching…" : "Fetch logs";
+    }
+
+    function showFetchError(message = "") {
+      $("fetchError").textContent = message;
+      $("fetchError").hidden = !message;
+    }
+
+    const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[character]));
+
+    function getMessage(event) {
+      return String(event.CleanMessage || event.Message || event.message || "");
+    }
+
+    function statusCode(event) {
+      const message = getMessage(event);
+      const match = message.match(/\[(\d{3})\]/) || message.match(/\bHTTP\/\S+\s+(\d{3})\b/);
+      return match ? Number(match[1]) : null;
+    }
+
+    function isSuccess(event) {
+      const code = statusCode(event);
+      return code >= 200 && code < 300;
+    }
+
+    function isIssue(event) {
+      const code = statusCode(event);
+      return (code !== null && (code >= 400 || code < 200))
+        || /\b(error|exception|fatal|failed|failure|panic|timeout|timed out)\b/i.test(getMessage(event));
+    }
+
+    function stamp(event) {
+      const raw = String(event.Timestamp || event.timestamp || "");
+      if (!raw) return null;
+      const normalized = /[zZ]|[+-]\d\d:\d\d$/.test(raw) ? raw : raw.replace(" ", "T") + "Z";
+      const date = new Date(normalized);
+      return Number.isNaN(date.getTime()) ? null : date;
+    }
+
+    function applyFilters() {
+      if (events === null) return;
+      const query = $("search").value.trim().toLowerCase();
+      const level = $("level").value;
+      const skipHealth = $("healthMode").value === "skip";
+      const sortDirection = $("sort").value === "newest" ? -1 : 1;
+
+      filtered = events.filter(event => {
+        const messages = `${event.CleanMessage || ""} ${event.Message || ""} ${event.message || ""}`;
+        if (query && !`${getMessage(event)} ${event.LogStreamName || ""} ${messages}`.toLowerCase().includes(query)) return false;
+        if (skipHealth && /\/health\b/i.test(messages)) return false;
+        if (level === "error") return isIssue(event);
+        if (level === "success") return isSuccess(event);
+        return true;
+      });
+      filtered.sort((a, b) => sortDirection * ((stamp(a)?.getTime() || 0) - (stamp(b)?.getTime() || 0)));
+      renderLogs();
+    }
+
+    function renderLogs() {
+      $("total").textContent = events.length.toLocaleString();
+      $("visible").textContent = filtered.length.toLocaleString();
+      $("success").textContent = events.filter(isSuccess).length.toLocaleString();
+      $("issues").textContent = events.filter(isIssue).length.toLocaleString();
+      $("shownLabel").textContent = `Showing ${filtered.length.toLocaleString()} of ${events.length.toLocaleString()} events`;
+      $("exportBtn").disabled = !filtered.length;
+
+      if (!filtered.length) {
+        $("logList").innerHTML = events.length
+          ? '<div class="empty"><strong>No matching events</strong>Try changing or resetting your filters.</div>'
+          : '<div class="empty"><strong>No events returned</strong>Try a longer time range or check the log group.</div>';
+        return;
+      }
+
+      const zone = $("timezone").value;
+      const zoneLabel = zone === "UTC" ? "UTC" : "IST";
+      const formatter = new Intl.DateTimeFormat("en-GB", {
+        timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
+      });
+
+      $("logList").innerHTML = filtered.map((event, index) => {
+        const code = statusCode(event);
+        const issue = isIssue(event);
+        const badge = code ?? (issue ? "ISSUE" : "LOG");
+        const badgeClass = issue ? "bad" : isSuccess(event) ? "ok" : code >= 300 ? "warn" : "";
+        const date = stamp(event);
+        const timestamp = date ? `${formatter.format(date)} ${zoneLabel}` : event.Timestamp || event.timestamp || "—";
+        const stream = event.LogStreamName;
+        return `<article class="log">
+          <div class="time">${escapeHtml(timestamp)}</div>
+          <div><span class="pill ${badgeClass}">${badge}</span></div>
+          <div class="log-content">
+            <div class="message">${escapeHtml(getMessage(event))}</div>
+            ${stream ? `<div class="stream">Stream · ${escapeHtml(stream)}</div>` : ""}
+          </div>
+          <button class="expand" type="button" aria-label="Event details" aria-expanded="false" aria-controls="event-${index}">+</button>
+          <div class="details" id="event-${index}" hidden><pre>${escapeHtml(JSON.stringify(event, null, 2))}</pre></div>
+        </article>`;
+      }).join("");
+    }
+
+    async function fetchLogs() {
+      if (activeRequest) return;
+      const token = $("token").value.trim();
+      if (!token) {
+        stopPolling();
+        setStatus("Token required", "error");
+        showConnection(true);
+        $("token").focus();
+        return;
+      }
+
+      const request = new AbortController();
+      activeRequest = request;
+      const timeout = setTimeout(() => request.abort(new DOMException("Request timed out", "TimeoutError")), 65000);
+      const started = performance.now();
+      setFetching(true);
+      setStatus("Fetching logs…", "loading");
+
+      try {
+        const response = await fetch("/api/logs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            token, pool_id: $("pool").value, project_pk: $("project").value,
+            log_group: $("group").value, timePeriod: $("period").value, page_size: $("pageSize").value
+          }),
+          signal: request.signal
+        });
+        const data = await response.json().catch(error => {
+          if (request.signal.aborted) throw request.signal.reason;
+          throw new Error("The API returned a non-JSON response.", { cause: error });
+        });
+        if (activeRequest !== request) return;
+        if (!response.ok) throw new Error(data.error || data.detail || `Request failed (${response.status})`);
+
+        const block = data.LogStream || data.logStream || data;
+        events = [block.events, block.log_events, block.logs, block.data, block].find(Array.isArray) || [];
+        showFetchError();
+        setStatus("Connected", "connected");
+        const elapsed = ((performance.now() - started) / 1000).toFixed(1);
+        const range = block.time_range_minutes == null ? "" : ` · ${block.time_range_minutes} min`;
+        $("rangeLabel").textContent = `${block.log_group || $("group").value}${range} · ${elapsed}s · fetched ${new Date().toLocaleTimeString()}`;
+        $("rangeLabel").hidden = false;
+        applyFilters();
+      } catch (error) {
+        if (activeRequest !== request) return;
+        setStatus("Request failed", "error");
+        showFetchError(error.name === "TimeoutError"
+          ? "The request timed out. Try a shorter time range or fewer events."
+          : error.message);
+      } finally {
+        clearTimeout(timeout);
+        if (activeRequest === request) {
+          activeRequest = null;
+          setFetching(false);
+        }
+      }
+    }
+
+    $("fetchBtn").addEventListener("click", fetchLogs);
+    $("toggleConnection").addEventListener("click", () => showConnection($("connectionBody").hidden));
+    $("backToTop").addEventListener("click", () => {
+      $("logList").scrollTop = 0;
+      $("pageTitle").focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    });
+    $("logList").addEventListener("click", event => {
+      const button = event.target.closest(".expand");
+      if (!button) return;
+      const details = $(button.getAttribute("aria-controls"));
+      details.hidden = !details.hidden;
+      button.setAttribute("aria-expanded", String(!details.hidden));
+      button.textContent = details.hidden ? "+" : "−";
+    });
+    $("clearBtn").addEventListener("click", () => {
+      stopPolling();
+      activeRequest?.abort();
+      activeRequest = null;
+      setFetching(false);
+      setStatus("Not connected");
+      showFetchError();
+      events = null;
+      filtered = [];
+      for (const id of ["total", "visible", "success", "issues"]) $(id).textContent = "—";
+      $("rangeLabel").hidden = true;
+      $("shownLabel").textContent = "No events loaded";
+      $("logList").innerHTML = '<div class="empty"><strong>Results cleared</strong>Select Fetch logs to load events.</div>';
+      $("exportBtn").disabled = true;
+    });
+    for (const id of ["search", "level", "healthMode", "sort", "timezone"]) {
+      $(id).addEventListener(id === "search" ? "input" : "change", applyFilters);
+    }
+    $("resetBtn").addEventListener("click", () => {
+      $("search").value = "";
+      $("level").value = "all";
+      $("healthMode").value = "skip";
+      $("sort").value = "newest";
+      applyFilters();
+    });
+    $("exportBtn").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(filtered, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "granitestack-filtered-logs.json";
+      link.click();
+      URL.revokeObjectURL(url);
+    });
+  </script>
+</body>
+</html>

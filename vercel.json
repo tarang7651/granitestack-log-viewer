@@ -1,0 +1,9 @@
+{
+  "framework": null,
+  "outputDirectory": "public",
+  "functions": {
+    "api/logs.mjs": {
+      "maxDuration": 65
+    }
+  }
+}
